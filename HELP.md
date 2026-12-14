@@ -82,56 +82,33 @@ The overall score combines all three factors to help you choose the best package
 
 ### Linting and Code Quality
 
-This extension uses ESLint with TypeScript support and Prettier for code formatting.
+This extension uses [Oxlint](https://oxc.rs/docs/guide/usage/linter) (with type-aware rules via `oxlint-tsgolint`), [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) for formatting, and TypeScript 7 for type checking.
 
-#### Available Lint Scripts
+#### Available Scripts
 
 ```bash
-# Run ESLint to check for issues
-pnpm run lint
-
-# Run ESLint and automatically fix issues
-pnpm run lint:fix
-
-# Compile and lint (runs before tests)
-pnpm run pretest
+pnpm run lint          # Oxlint, including type-aware rules
+pnpm run lint:fix      # Oxlint with safe auto-fixes
+pnpm run format        # Format with Oxfmt
+pnpm run format:check  # Fail if files are not formatted
+pnpm run compile       # Type-check with tsc (TypeScript 7, no emit)
+pnpm test              # Unit tests (node:test)
 ```
 
-#### ESLint Rules
-
-The project enforces several code quality rules:
-
-- TypeScript strict mode
-- Consistent naming conventions (camelCase for variables, PascalCase for types)
-- No floating promises
-- No misused promises
-- Prettier formatting
-- Always use `===` instead of `==`
-- Always use curly braces for control structures
+Lint rules live in `.oxlintrc.json`, formatting options in `.oxfmtrc.json`.
 
 #### VS Code Integration
 
-With the included `.vscode/settings.json`, VS Code will:
+Install the recommended extensions (`.vscode/extensions.json`): Oxc and TypeScript (Native Preview). With the included `.vscode/settings.json`, VS Code will:
 
-- Format code on save using Prettier
-- Fix ESLint issues on save
-- Show ESLint errors inline
-- Use the workspace TypeScript version
+- Format on save with Oxfmt
+- Apply Oxlint fixes on save
+- Use the workspace TypeScript 7 language service
 
 ### Contributing
 
 Before submitting code:
 
-1. Run `pnpm run lint` to check for issues
-2. Run `pnpm run lint:fix` to auto-fix what's possible
-3. Ensure `pnpm run compile` succeeds
-4. Test your changes with F5 in VS Code
-
-### Migrating to ESLint Flat Config
-
-This project uses ESLint v9 with the new flat config format. Key differences:
-
-- Configuration is in `eslint.config.js` instead of `.eslintrc.js`
-- No more `.eslintignore` file - ignores are configured in the config file
-- Plugins are imported as ES modules
-- No `--ext` flag needed in scripts
+1. Run `pnpm run lint` and `pnpm run format:check`
+2. Ensure `pnpm run compile` and `pnpm test` succeed
+3. Test your changes with F5 in VS Code

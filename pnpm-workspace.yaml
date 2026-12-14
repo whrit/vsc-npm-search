@@ -1,1 +1,4 @@
-approveBuilds: esbuild
+allowBuilds:
+  esbuild: true
+  '@vscode/vsce-sign': false
+  keytar: false

@@ -57,6 +57,10 @@
       {
         "command": "npmSearch.searchFromClipboard",
         "title": "NPM: Search from Clipboard"
+      },
+      {
+        "command": "npmSearch.updateDependencies",
+        "title": "NPM: Update Dependencies to Latest Stable"
       }
     ],
     "keybindings": [
@@ -87,12 +91,15 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "pnpm run lint && pnpm run bundle",
+    "vscode:prepublish": "pnpm run lint && pnpm run format:check && pnpm run bundle",
     "compile": "tsc -p ./",
     "bundle": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
-    "watch": "tsc -watch -p ./",
-    "lint": "eslint src",
-    "lint:fix": "eslint src --fix",
+    "watch": "pnpm run bundle --watch",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "esbuild src/test/*.test.ts --bundle --platform=node --format=cjs --outdir=out/test --external:axios && node --test out/test/",
     "package": "vsce package --no-dependencies",
     "publish": "vsce publish --no-dependencies",
     "deploy": "vsce publish --no-dependencies",
@@ -108,26 +115,26 @@
     "registry",
     "dependencies",
     "version",
-    "package.json"
+    "package.json",
+    "pypi",
+    "python",
+    "requirements.txt",
+    "pyproject.toml"
   ],
   "author": "Beckett Whritenour",
   "license": "ISC",
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.28.0",
   "dependencies": {
-    "axios": "^1.10.0"
+    "axios": "^1.22.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.31.0",
-    "@types/node": "^24.0.15",
-    "@types/vscode": "^1.96.0",
-    "@typescript-eslint/eslint-plugin": "^8.37.0",
-    "@typescript-eslint/parser": "^8.37.0",
-    "@vscode/vsce": "^3.0.0",
-    "esbuild": "^0.28.1",
-    "eslint": "^9.31.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.3",
-    "prettier": "^3.5.3",
-    "typescript": "^5.8.3"
+    "@types/node": "^26.6.11",
+    "@types/vscode": "~1.96.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "typescript": "^7.0.2"
   }
 }

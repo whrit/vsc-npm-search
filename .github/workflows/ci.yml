@@ -31,8 +31,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.13.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -46,8 +44,14 @@ jobs:
       - name: Run linting
         run: pnpm run lint
 
+      - name: Check formatting
+        run: pnpm run format:check
+
       - name: Compile TypeScript
         run: pnpm run compile
+
+      - name: Run tests
+        run: pnpm test
 
       - name: Package extension
         run: pnpm run package
@@ -71,8 +75,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.13.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -97,8 +99,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.13.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

@@ -1,11 +1,29 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
-import { NpmsService } from './npmService';
+import {
+  DependencyRef,
+  findPackageJsonDependencies,
+  findPyprojectDependencies,
+  findRequirementsDependencies,
+} from './dependencyFiles';
+import { compareSemver, NpmsService } from './npmService';
+import { comparePep440, PypiService } from './pypiService';
 import { UIHelper } from './uiHelper';
+
+const MIN_AGE_OPTIONS = [
+  ...[14, 10, 7, 5, 3, 1].map((days) => ({
+    label: days === 1 ? '1 day' : `${days} days`,
+    description: 'Skip versions published more recently',
+    days,
+  })),
+  { label: 'Any age', description: 'Newest stable version, however recent', days: 0 },
+];
 
 export function activate(context: vscode.ExtensionContext): void {
   console.log('NPM Package Search extension is now active!');
 
   const npmsService = new NpmsService();
+  const pypiService = new PypiService();
   const uiHelper = new UIHelper();
 
   // Command: Search Package
@@ -609,7 +627,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
-  // Command: Update All Dependencies to Latest Stable
+  // Command: Update Dependencies (package.json, requirements.txt, pyproject.toml)
   const updateDepsCommand = vscode.commands.registerCommand(
     'npmSearch.updateDependencies',
     async () => {
@@ -620,46 +638,58 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        const fileName = editor.document.fileName;
-        if (!fileName.endsWith('package.json')) {
-          vscode.window.showInformationMessage('Active file is not a package.json');
-          return;
-        }
+        const document = editor.document;
+        const fileName = path.basename(document.fileName);
+        const text = document.getText();
+        let deps: DependencyRef[];
+        let resolve: (name: string, minAgeDays: number) => Promise<string | null>;
+        let compare: (a: string, b: string) => number;
+        let lookupKey = (name: string) => name;
 
-        const text = editor.document.getText();
-        let parsed: Record<string, unknown>;
-        try {
-          parsed = JSON.parse(text) as Record<string, unknown>;
-        } catch {
-          vscode.window.showErrorMessage('Failed to parse package.json');
-          return;
-        }
-
-        // Collect all deps
-        const depSections = [
-          'dependencies',
-          'devDependencies',
-          'peerDependencies',
-          'optionalDependencies',
-        ] as const;
-        const allDeps: { name: string; current: string; section: string }[] = [];
-
-        for (const section of depSections) {
-          const deps = parsed[section];
-          if (deps && typeof deps === 'object') {
-            for (const [name, version] of Object.entries(deps as Record<string, string>)) {
-              allDeps.push({ name, current: version, section });
-            }
+        if (fileName === 'package.json') {
+          try {
+            deps = findPackageJsonDependencies(text);
+          } catch {
+            vscode.window.showErrorMessage('Failed to parse package.json');
+            return;
           }
-        }
-
-        if (allDeps.length === 0) {
-          vscode.window.showInformationMessage('No dependencies found in package.json');
+          resolve = (name, days) => npmsService.getLatestStableVersion(name, days);
+          compare = compareSemver;
+        } else if (
+          fileName === 'pyproject.toml' ||
+          document.languageId === 'pip-requirements' ||
+          /requirements.*\.txt$/i.test(fileName)
+        ) {
+          deps =
+            fileName === 'pyproject.toml'
+              ? findPyprojectDependencies(text)
+              : findRequirementsDependencies(text);
+          resolve = (name, days) => pypiService.getLatestStableVersion(name, days);
+          compare = comparePep440;
+          // PyPI names are case-insensitive and treat -, _ and . alike
+          lookupKey = (name) => name.toLowerCase().replace(/[-_.]+/g, '-');
+        } else {
+          vscode.window.showInformationMessage(
+            'Open a package.json, requirements.txt or pyproject.toml file to update dependencies',
+          );
           return;
         }
 
-        // Resolve latest stable versions in parallel
-        const updates: { name: string; current: string; next: string; section: string }[] = [];
+        if (deps.length === 0) {
+          vscode.window.showInformationMessage(`No updatable version specifiers in ${fileName}`);
+          return;
+        }
+
+        const age = await vscode.window.showQuickPick(MIN_AGE_OPTIONS, {
+          placeHolder: 'Only update to versions published at least this long ago',
+        });
+        if (!age) {
+          return;
+        }
+
+        const versionAtStart = document.version;
+        const updates: (DependencyRef & { next: string })[] = [];
+        let unresolved = 0;
 
         await vscode.window.withProgress(
           {
@@ -668,47 +698,52 @@ export function activate(context: vscode.ExtensionContext): void {
             cancellable: false,
           },
           async (progress) => {
-            const total = allDeps.length;
+            const lookups = new Map<string, Promise<string | null>>();
+            const total = deps.length;
             let done = 0;
 
             const results = await Promise.all(
-              allDeps.map(async (dep) => {
-                const stable = await npmsService.getLatestStableVersion(dep.name, 7);
+              deps.map(async (dep) => {
+                const key = lookupKey(dep.name);
+                let lookup = lookups.get(key);
+                if (!lookup) {
+                  lookup = resolve(dep.name, age.days);
+                  lookups.set(key, lookup);
+                }
+                const next = await lookup;
                 done++;
                 progress.report({
                   increment: (1 / total) * 100,
                   message: `(${done}/${total}) ${dep.name}`,
                 });
-                return { ...dep, stable };
+                return { ...dep, next };
               }),
             );
 
             for (const r of results) {
-              if (!r.stable) continue;
-              // Strip prefix (^, ~, >=, etc.) to compare bare versions
-              const bareCurrentVersion = r.current.replace(/^[^0-9]*/, '');
-              if (r.stable !== bareCurrentVersion) {
-                const prefix = r.current.match(/^[^0-9]*/)?.[0] ?? '';
-                updates.push({
-                  name: r.name,
-                  current: r.current,
-                  next: `${prefix}${r.stable}`,
-                  section: r.section,
-                });
+              if (r.next === null) {
+                unresolved++;
+              } else if (compare(r.next, r.version) > 0) {
+                updates.push({ ...r, next: r.next });
               }
             }
           },
         );
 
+        const unresolvedNote = unresolved
+          ? ` ${unresolved} package(s) skipped: lookup failed or no stable version meets the age limit.`
+          : '';
+
         if (updates.length === 0) {
-          vscode.window.showInformationMessage('All dependencies are already up to date.');
+          vscode.window.showInformationMessage(
+            `All dependencies are up to date for "${age.label}".${unresolvedNote}`,
+          );
           return;
         }
 
-        // Show preview and confirm
         const items = updates.map((u) => ({
           label: `$(package) ${u.name}`,
-          description: `${u.current} → ${u.next}`,
+          description: `${u.current} → ${u.current.slice(0, -u.version.length)}${u.next}`,
           detail: u.section,
           picked: true,
           update: u,
@@ -723,28 +758,27 @@ export function activate(context: vscode.ExtensionContext): void {
           return;
         }
 
-        // Apply updates via text replacement to preserve formatting
-        const edit = new vscode.WorkspaceEdit();
-        let docText = editor.document.getText();
-
-        for (const item of selected) {
-          const { name, current, next } = item.update;
-          // Match "package-name": "current-version" in the raw text
-          const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const versionEscaped = current.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const pattern = new RegExp(`("${escaped}"\\s*:\\s*)"${versionEscaped}"`);
-          docText = docText.replace(pattern, `$1"${next}"`);
+        // Offsets were computed against the text read before the lookups
+        if (document.version !== versionAtStart) {
+          vscode.window.showWarningMessage(
+            `${fileName} changed while versions were resolving; run the command again.`,
+          );
+          return;
         }
 
-        const fullRange = new vscode.Range(
-          editor.document.positionAt(0),
-          editor.document.positionAt(editor.document.getText().length),
-        );
-        edit.replace(editor.document.uri, fullRange, docText);
+        const edit = new vscode.WorkspaceEdit();
+        for (const { update } of selected) {
+          edit.replace(
+            document.uri,
+            new vscode.Range(document.positionAt(update.start), document.positionAt(update.end)),
+            update.next,
+          );
+        }
         await vscode.workspace.applyEdit(edit);
 
+        const ageNote = age.days ? `, all published at least ${age.label} ago` : '';
         vscode.window.showInformationMessage(
-          `Updated ${selected.length} dependency version(s). Versions are at least 7 days old.`,
+          `Updated ${selected.length} dependency version(s)${ageNote}.${unresolvedNote}`,
         );
       } catch (error) {
         vscode.window.showErrorMessage(`Error updating dependencies: ${String(error)}`);

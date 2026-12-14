@@ -59,6 +59,14 @@ A VS Code extension that allows you to search npm packages directly from VS Code
 - View all dependencies categorized by type
 - Optionally search for any dependency
 
+### Update Dependencies
+
+- Open a `package.json`, `requirements*.txt` or `pyproject.toml` file
+- Run "NPM: Update Dependencies to Latest Stable"
+- Pick a minimum release age (14, 10, 7, 5, 3 or 1 days, or any age): only stable versions published at least that long ago are considered
+- Review the proposed updates and pick which to apply; existing operators and formatting are kept (`^1.2.3` → `^1.4.0`, `requests>=2.31.0` → `requests>=2.32.3`)
+- Python: PEP 621 `dependencies` / `optional-dependencies`, `[dependency-groups]`, uv dev dependencies and Poetry tables. Only single `==`, `===`, `~=`, `>=` specifiers are updated; ranges, URLs and hash-pinned lines are left alone
+
 ### Multi-Package Search
 
 - Select text containing multiple package names
@@ -117,14 +125,20 @@ A VS Code extension that allows you to search npm packages directly from VS Code
 # Install dependencies
 pnpm install
 
-# Compile TypeScript
+# Type-check (TypeScript 7)
 pnpm run compile
 
-# Run linting
+# Lint (Oxlint, type-aware)
 pnpm run lint
 
 # Fix linting issues
 pnpm run lint:fix
+
+# Format (Oxfmt)
+pnpm run format
+
+# Tests
+pnpm test
 
 # Watch mode
 pnpm run watch

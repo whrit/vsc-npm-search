@@ -1,23 +1,14 @@
 {
+  // Type-check only: esbuild bundles out/extension.js (see the `bundle` script).
   "compilerOptions": {
-    "module": "commonjs",
-    "target": "ES2020",
-    "outDir": "out",
-    "lib": [
-      "ES2020"
-    ],
-    "sourceMap": true,
-    "rootDir": "src",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "preserve",
+    "types": ["node"],
+    "noEmit": true,
+    "isolatedModules": true,
     "strict": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true
+    "skipLibCheck": true
   },
-  "exclude": [
-    "node_modules",
-    ".vscode-test"
-  ],
-  "include": [
-    "src/**/*"
-  ]
+  "include": ["src/**/*"]
 }

@@ -102,13 +102,10 @@ export interface NpmRegistrySearchResponse {
 }
 
 export interface NpmRegistryPackageInfo {
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   _id: string;
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   _rev: string;
   name: string;
   description?: string;
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   'dist-tags': {
     latest: string;
     [tag: string]: string;
@@ -146,7 +143,7 @@ export interface NpmRegistryPackageInfo {
         shasum: string;
         integrity?: string;
       };
-      // eslint-disable-next-line @typescript-eslint/naming-convention
+      deprecated?: string;
       _npmUser: {
         name: string;
         email: string;
@@ -289,7 +286,7 @@ export class NpmsService {
       };
     } catch (error) {
       console.error('Error searching packages:', error);
-      throw new Error('Failed to search npm packages');
+      throw new Error('Failed to search npm packages', { cause: error });
     }
   }
 
@@ -325,7 +322,7 @@ export class NpmsService {
       }));
     } catch (error) {
       console.error('Error getting suggestions:', error);
-      throw new Error('Failed to get package suggestions');
+      throw new Error('Failed to get package suggestions', { cause: error });
     }
   }
 
@@ -369,10 +366,10 @@ export class NpmsService {
       return packageInfo;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {
-        throw new Error(`Package "${packageName}" not found`);
+        throw new Error(`Package "${packageName}" not found`, { cause: error });
       }
       console.error('Error getting package info:', error);
-      throw new Error('Failed to get package information');
+      throw new Error('Failed to get package information', { cause: error });
     }
   }
 
@@ -400,7 +397,7 @@ export class NpmsService {
       return packageInfoMap;
     } catch (error) {
       console.error('Error getting multiple packages info:', error);
-      throw new Error('Failed to get packages information');
+      throw new Error('Failed to get packages information', { cause: error });
     }
   }
 
@@ -444,10 +441,10 @@ export class NpmsService {
       };
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {
-        throw new Error(`Package "${packageName}" not found`);
+        throw new Error(`Package "${packageName}" not found`, { cause: error });
       }
       console.error('Error getting package version history:', error);
-      throw new Error('Failed to get package version history');
+      throw new Error('Failed to get package version history', { cause: error });
     }
   }
 
@@ -507,7 +504,7 @@ export class NpmsService {
       return result;
     } catch (error) {
       console.error('Error parsing package.json:', error);
-      throw new Error('Invalid package.json format');
+      throw new Error('Invalid package.json format', { cause: error });
     }
   }
 
@@ -597,10 +594,14 @@ export class NpmsService {
       return results;
     } catch (error) {
       console.error('Error searching packages by names:', error);
-      throw new Error('Failed to search packages by names');
+      throw new Error('Failed to search packages by names', { cause: error });
     }
   }
 
+  /**
+   * Highest non-deprecated stable version published at least `minAgeDays` ago, capped at
+   * `dist-tags.latest`. `null` when none qualifies or the lookup fails.
+   */
   async getLatestStableVersion(packageName: string, minAgeDays: number): Promise<string | null> {
     try {
       const response = await axios.get<NpmRegistryPackageInfo>(
@@ -609,30 +610,67 @@ export class NpmsService {
 
       const data = response.data;
       const cutoff = Date.now() - minAgeDays * 86_400_000;
+      const latest = data['dist-tags'].latest;
+      let best: string | null = null;
 
-      // Filter to stable, non-prerelease versions published at least minAgeDays ago
-      const eligible = Object.keys(data.versions).filter(
-        (v) => data.time[v] && !/-.+$/.test(v) && new Date(data.time[v]).getTime() <= cutoff,
-      );
-
-      if (eligible.length > 0) {
-        // Pick the highest semver, not the most recently published
-        eligible.sort((a, b) => {
-          const pa = a.split('.').map(Number);
-          const pb = b.split('.').map(Number);
-          for (let i = 0; i < 3; i++) {
-            if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0);
-          }
-          return 0;
-        });
-        return eligible[0];
+      for (const [version, meta] of Object.entries(data.versions)) {
+        if (
+          version.includes('-') ||
+          meta.deprecated ||
+          !data.time[version] ||
+          Date.parse(data.time[version]) > cutoff ||
+          compareSemver(version, latest) > 0
+        ) {
+          continue;
+        }
+        if (best === null || compareSemver(version, best) > 0) {
+          best = version;
+        }
       }
-
-      // All stable versions are newer than the cutoff — return dist-tags.latest
-      return data['dist-tags'].latest;
+      return best;
     } catch {
       console.warn(`Failed to get stable version for ${packageName}`);
       return null;
     }
   }
+}
+
+const SEMVER = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/** SemVer 2.0 precedence; missing minor/patch count as 0. NaN when either side is invalid. */
+export function compareSemver(a: string, b: string): number {
+  const ma = SEMVER.exec(a);
+  const mb = SEMVER.exec(b);
+  if (!ma || !mb) {
+    return NaN;
+  }
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(ma[i] ?? 0) - Number(mb[i] ?? 0);
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+  const [pa, pb] = [ma[4], mb[4]];
+  if (pa === undefined || pb === undefined) {
+    return pa === pb ? 0 : pa === undefined ? 1 : -1;
+  }
+  const ia = pa.split('.');
+  const ib = pb.split('.');
+  for (let i = 0; i < Math.max(ia.length, ib.length); i++) {
+    if (ia[i] === undefined || ib[i] === undefined) {
+      return ia[i] === undefined ? -1 : 1;
+    }
+    if (ia[i] === ib[i]) {
+      continue;
+    }
+    const [na, nb] = [/^\d+$/.test(ia[i]), /^\d+$/.test(ib[i])];
+    if (na && nb) {
+      return Number(ia[i]) - Number(ib[i]);
+    }
+    if (na !== nb) {
+      return na ? -1 : 1;
+    }
+    return ia[i] < ib[i] ? -1 : 1;
+  }
+  return 0;
 }

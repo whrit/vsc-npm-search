@@ -41,9 +41,9 @@ Thank you for your interest in contributing to the NPM Package Search VS Code ex
 
 This project uses:
 
-- **TypeScript** for type safety
-- **ESLint** for code linting
-- **Prettier** for code formatting
+- **TypeScript 7** for type safety
+- **Oxlint** for linting (type-aware via oxlint-tsgolint)
+- **Oxfmt** for code formatting
 - **pnpm** for package management
 
 ### Running Scripts
@@ -60,6 +60,10 @@ pnpm run lint
 
 # Fix linting issues automatically
 pnpm run lint:fix
+
+# Format code / check formatting
+pnpm run format
+pnpm run format:check
 
 # Run tests
 pnpm test
@@ -120,7 +124,8 @@ vsc-npm-search/
 │   └── ISSUE_TEMPLATE/       # Issue templates
 ├── package.json              # Extension manifest
 ├── tsconfig.json            # TypeScript configuration
-├── eslint.config.mjs        # ESLint configuration
+├── .oxlintrc.json           # Oxlint configuration
+├── .oxfmtrc.json            # Oxfmt configuration
 └── README.md                # Project documentation
 ```
 
